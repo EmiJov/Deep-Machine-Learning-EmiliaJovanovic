@@ -1,16 +1,11 @@
 """
-Double DQN for LunarLander (Gymnasium).
+Double DQN för LunarLander (Gymnasium).
 
-Usage:
-    python lunar_lander_dqn.py train --episodes 1500
-    python lunar_lander_dqn.py eval --model models/best.pt --episodes 100
-    python lunar_lander_dqn.py eval --model models/best.pt --episodes 5 --render
+Framgångskriterium: snittet över de senaste 100 träningsepisoderna >= 250
+(miljön räknas som löst vid 200).
 
-Success criterion: mean reward over the last 100 training episodes >= 250
-(the environment is officially "solved" at 200).
-
-Disclosure: this script was drafted with help from an LLM (Claude, Anthropic)
-and then run/trained/verified by the student.
+Användning av AI: skriptet har delvis tagits fram med hjälp av Claude (Anthropic).
+Jag har själv kört träningen, utvärderat och verifierat resultaten.
 """
 import argparse
 import os

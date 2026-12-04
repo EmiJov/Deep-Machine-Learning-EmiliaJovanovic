@@ -1,83 +1,83 @@
 # Lunar Lander med Double DQN
 
-Labb i Deep Learning: en agent som lär sig landa i spelet *Lunar Lander* (Gymnasium, `LunarLander-v3`) med förstärkningsinlärning. Jag har implementerat och tränat en **Double DQN** i PyTorch.
+![Agenten landar mellan flaggorna](landing.gif)
 
-![Agenten landar](landing.gif)
+Jag har tränat en agent att landa i spelet *Lunar Lander* (`LunarLander-v3`, Gymnasium) med en **Double DQN** i PyTorch.
 
-## Vad du tittar på
+> **Sammanfattning**
+> - **Resultat:** 241,9 poäng i snitt (± 34,8) på 100 nya landningar. 94 % gav över 200 poäng, gränsen för en lyckad landning.
+> - **Modell:** `lunar_lander_final.pt`, lämnas in på itslearning (ligger inte i repot).
+> - **Extra:** jag testade hur målnätverkets uppdateringstakt (τ) påverkar träningen. Högre τ gav ungefär dubbelt så snabb träning, men ingen tydligt bättre modell.
 
-| Fil | Innehåll |
+## 1. Så fungerar det
+
+Agenten ser 8 tal (position, hastighet, vinkel, vinkelhastighet, benens markkontakt) och väljer en av 4 handlingar (ingen motor, vänster, huvud, höger). Ett litet nätverk lär sig hur bra varje handling är. Fem delar får det att fungera:
+
+| Del | Vad den gör |
 |---|---|
-| `lunar_lander_dqn.py` | Hela algoritmen: nätverk, replay buffer, träning och utvärdering |
-| `training_curve.png` | Träningskurvan (belöning per episod och glidande medel) |
-| `landing.gif` | Den tränade agenten som landar |
-| `models/train_rewards.npy` | Belöning för varje träningsepisod (underlag för kurvan) |
-| `plot_training.py` | Ritar träningskurvan |
-| `make_gif.py` | Spelar in en landning som GIF |
-| `test_env.py` | Liten test som kontrollerar att miljön fungerar med en slumpmässig agent |
+| Replay buffer | Slumpar fram gamla erfarenheter, så träningen inte bara ser likadana steg i följd |
+| Target-nätverk | En långsamt följande kopia räknar ut målet, så nätverket inte jagar sin egen svans |
+| Double DQN | Ett nätverk väljer handling, det andra värderar den, vilket minskar överskattning |
+| Utforskning (ε) | Från 1,0 (bara slump) ned till 0,01 |
+| Terminerad ≠ avklippt | Bara krasch eller landning avslutar uträkningen, inte tidsgränsen |
 
-Den tränade modellen är **`lunar_lander_final.pt`** och lämnas in på itslearning. Den ligger inte i repot.
+Inställningar: Adam (5e-4), diskontering 0,99, batch 64, buffert 100 000, τ = 0,001, högst 1500 episoder. Nätverk: 8 → 128 → 128 → 4.
 
-## Resultat
+## 2. Träning
 
-Slutlig utvärdering av den inlämnade modellen, 100 episoder på seeds som inte användes för att välja modell (`--seed 50000`), helt girig policy:
-
-| Medel | Std | Min | Max | Episoder över 200 |
-|---|---|---|---|---|
-| **241.9** | 34.8 | 87.2 | 301.6 | **94 %** |
-
-Miljön räknas som löst vid ett medel på 200 över 100 episoder. Modellen ligger alltså klart över det.
+Träningen räknades som lyckad när snittet över de senaste 100 episoderna nådde **250**, klart över 200. Det skedde i episod 1447.
 
 ![Träningskurva](training_curve.png)
 
-## Hur algoritmen fungerar
+Kurvan har tre faser: **långsam start** (utforskning, till ungefär episod 300), **snabbt hopp** (300–500) och **platå** som till sist når målet.
 
-Spelet har ett tillstånd med 8 tal (position, hastighet, vinkel, vinkelhastighet och om vardera ben har markkontakt) och 4 handlingar (gör inget, vänster motor, huvudmotor, höger motor). Nätverket lär sig en Q-funktion, alltså hur bra varje handling är i ett givet tillstånd.
+## 3. Val av modell
 
-- **Nätverk:** en MLP med 8 ingångar, två dolda lager med 128 neuroner (ReLU) och 4 utgångar, ett Q-värde per handling.
-- **Bellman-mål:** nätverket tränas mot `r + γ · Q_mål(s', a*)` där `a*` är bästa handling i nästa tillstånd.
-- **Double DQN:** det vanliga nätverket *väljer* handling `a*` och target-nätverket *värderar* den. Det minskar den överskattning av Q-värden som vanlig DQN lider av, eftersom samma nätverk annars både väljer och värderar.
-- **Replay buffer:** övergångar `(s, a, r, s', slut)` sparas och slumpmässiga minibatchar används för träning. Det bryter korrelationen mellan på varandra följande steg.
-- **Target-nätverk med mjuk uppdatering:** en långsamt följande kopia av nätverket (`τ = 0.001`) gör målet stabilare än om det flyttade sig vid varje steg.
-- **Epsilon-greedy:** agenten utforskar med slumpmässiga handlingar i början (ε = 1.0) och utnyttjar det den lärt sig mer och mer (ε sjunker till 0.01).
-- **Terminated vs truncated:** bara `terminated` (krasch eller landning) räknas som ett riktigt sluttillstånd. Vid tidsgräns (`truncated`) fortsätter uppdateringen att bootstrappa, eftersom tillståndet inte är slut på riktigt.
-- **Stabilitet:** Huber-förlust (`smooth_l1_loss`) och gradientklippning (norm 10).
+Modellen från episod 1447 var **inte** den bästa. Träningen stoppade bara för att snittet råkade passera 250. Därför jämförde jag sparade checkpoints på 100 episoder var:
 
-### Hyperparametrar
+| Checkpoint | Medel | Std | Över 200 |
+|---|---|---|---|
+| ep 1000 | 224,0 | 60,8 | 76 % |
+| ep 1100 | 184,8 | 83,1 | 51 % |
+| **ep 1200** | **243,6** | **41,0** | **92 %** |
+| ep 1300 | 216,6 | 77,9 | 72 % |
+| ep 1400 | 241,4 | 61,4 | 84 % |
+| ep 1447 | 203,4 | 87,9 | 69 % |
 
-| Parameter | Värde |
-|---|---|
-| Optimerare | Adam, inlärningshastighet 5e-4 |
-| Diskontering γ | 0.99 |
-| Batchstorlek | 64 |
-| Replay buffer | 100 000 |
-| Träningssteg | var 4:e miljösteg |
-| Target-uppdatering τ | 0.001 (mjuk) |
-| ε | 1.0 → 0.01, multiplicerad med 0.995 efter varje episod |
-| Max antal episoder | 1500 |
+**Ep 1200 blev min inlämning.** Eftersom jag valde den på just de episoderna mätte jag om den på 100 nya (`--seed 50000`) och fick **241,9 ± 34,8**. Det är nästan samma siffra, så valet verkar inte ha varit tur.
 
-## Träning och framgångskriterium
+## 4. Experiment: uppdateringstakten τ
 
-Framgång definierade jag som att **snittet över de senaste 100 träningsepisoderna är minst 250**, för att ha marginal över miljöns gräns på 200. Träningen sparar en checkpoint var 100:e episod och stoppas automatiskt när kriteriet nås. Det skedde i **episod 1447** (snitt 250.1).
+**Fråga:** spelar det roll hur snabbt target-nätverket följer med?
+**Upplägg:** τ = 0,001 (huvudkörningen) mot τ = 0,016, tre seeds vardera. Måttet är antalet episoder tills snittet når 250.
 
-Kurvan har tre tydliga faser: en långsam start medan agenten mest utforskar (episod 0–300), en snabb förbättring när den lär sig landa (cirka 300–500) och därefter en platå där det glidande medelvärdet huvudsakligen ligger över 200 och så småningom når målet 250. De enskilda episodbelöningarna varierar fortfarande mycket, vilket visar att agenten inte lyckas varje gång trots ett högt genomsnitt.
+| Seed | τ = 0,001 | τ = 0,016 |
+|---|---|---|
+| 0 | 1447 | 539 |
+| 1 | 894 | 620 |
+| 2 | 910 | 594 |
+| **Medel** | **1084** | **584** |
 
-## Val av modell
+![Jämförelse av tau](tau_comparison.png)
 
-Modellen som träningen stoppade på (`solved.pt`, episod 1447) visade sig inte vara den bästa. Att träningen stoppades just där berodde på att snittet då råkade passera 250. Jag utvärderade därför flera sparade checkpoints på 100 episoder var (`--seed 10000`):
+**Svar:** högre τ ger **snabbare inlärning**. Kurvorna följer varandra till ungefär episod 450. Sedan går τ = 0,016 vidare mot målet, medan τ = 0,001 ligger kvar på en platå runt 210–240 i flera hundra episoder. (Kurvorna slutar när träningen stoppas, så längden visar tid till målet och inte kvalitet.)
 
-| Checkpoint | Medel | Std | Min | Över 200 |
-|---|---|---|---|---|
-| ep 1000 | 224.0 | 60.8 | 24.9 | 76 % |
-| ep 1100 | 184.8 | 83.1 | -12.1 | 51 % |
-| **ep 1200** | **243.6** | **41.0** | **94.5** | **92 %** |
-| ep 1300 | 216.6 | 77.9 | -241.0 | 72 % |
-| ep 1400 | 241.4 | 61.4 | 8.4 | 84 % |
-| `solved.pt` (ep 1447) | 203.4 | 87.9 | -38.2 | 69 % |
+**Men inte en bättre modell.** En modell från τ = 0,016 (seed 1, ep 600) fick 245,2 ± 42,0 och 88 % över 200 på `--seed 50000`, mot 241,9 ± 34,8 och 94 % för den inlämnade. Skillnaden går inte att skilja från slump, så jag behöll den första modellen.
 
-Checkpointen från episod 1200 hade högst medel, lägst spridning och bäst värsta fall, och valdes därför som slutmodell (lunar_lander_final.pt). Eftersom jag valde den på just de episoderna mätte jag om den på nya seeds (`--seed 50000`), vilket gav resultatet ovan (241.9 ± 34.8). Det ligger nästan exakt på urvalssiffran, så valet verkar inte bara vara tur.
+## 5. Begränsningar
 
-## Köra själv
+- Huvudmodellen kommer från en enda körning, så jag vet inte hur mycket kvaliteten varierar.
+- Tre seeds räcker inte för att visa statistisk signifikans. τ-resultatet är konsekvent men inte bevisat.
+- `--seed` styr bara miljöns startlägen, inte nätverkets startvikter, så körningar med samma seed blir inte identiska.
+- Jag har inte jämfört mot vanlig DQN eller PPO.
+
+## 6. Reflektion
+
+Det som förvånade mig mest var att modellen träningen stoppade på inte var den bästa. Först när jag utvärderade flera checkpoints på nya episoder såg jag vilken som faktiskt var jämnast, och jag lärde mig skilja på prestanda under träning (med slumpmässig utforskning) och när agenten spelar girigt.
+
+Svårast var att förstå varför man behöver ett target-nätverk. Det blev tydligare när jag själv körde τ-experimentet: att ändra hur snabbt det följer med gjorde träningen ungefär dubbelt så snabb.
+
+## 7. Köra själv
 
 ```bash
 pip install "gymnasium[box2d]" torch numpy matplotlib
@@ -85,22 +85,26 @@ pip install "gymnasium[box2d]" torch numpy matplotlib
 # träna
 python lunar_lander_dqn.py train --episodes 1500
 
-# utvärdera (100 episoder, nya seeds)
+# utvärdera på 100 nya episoder
 python lunar_lander_dqn.py eval --model models/lunar_lander_final.pt --episodes 100 --seed 50000
 
-# titta på agenten
+# se agenten spela
 python lunar_lander_dqn.py eval --model models/lunar_lander_final.pt --episodes 5 --render
 ```
 
-Miljö: Python 3.11, gymnasium 1.4.0, PyTorch 2.15.0.
+För τ-experimentet: lägg till `--tau 0.016 --seed 1 --out models_tau016` på träningskommandot. Jag använde Python 3.11, gymnasium 1.4.0 och PyTorch 2.15.0.
 
-## Begränsningar
+| Fil | Innehåll |
+|---|---|
+| `lunar_lander_dqn.py` | algoritm, träning och utvärdering |
+| `test_env.py` | testar att miljön fungerar |
+| `plot_training.py`, `plot_tau.py` | ritar de två diagrammen |
+| `make_gif.py` | spelar in landningen |
+| `train_rewards.npy` | belöning per episod, i modellmapparna |
 
-- Träningen gjordes bara en gång, så jag kan inte säga hur mycket resultatet varierar mellan olika träningskörningar.
-- Spridningen mellan olika checkpoints är stor (ep 1100 gav 51 % över 200, ep 1200 gav 92 %), vilket visar att DQN-träning svänger mycket även efter att agenten lärt sig landa.
-- Jag har inte jämfört mot vanlig DQN eller PPO.
+## 8. Referenser och AI
 
+**Bibliotek:** Gymnasium (MIT), PyTorch (BSD-liknande), NumPy, matplotlib, Pillow.
+**Metoder:** Mnih m.fl. (Nature, 2015; DQN), van Hasselt m.fl. (AAAI, 2016; Double DQN), Lillicrap m.fl. (2016; mjuk uppdatering av target-nätverket).
 
-## Användning av AI
-
-Koden i `lunar_lander_dqn.py` och texten i den här README:n har delvis tagits fram med hjälp av **Claude**. Jag har själv skrivit och anpassat delar av koden, kört träningen, utvärderat och jämfört checkpoints, valt modell och tagit fram plottar och GIF. Alla siffror i den här README:n kommer från mina egna körningar.
+**AI:** koden och texten i den här README:n har delvis tagits fram med hjälp av **Claude**. Jag har själv skrivit och anpassat delar av koden, kört träningen, utvärderat och jämfört checkpoints, valt modell och tagit fram plottar och GIF. Alla siffror kommer från mina egna körningar.
