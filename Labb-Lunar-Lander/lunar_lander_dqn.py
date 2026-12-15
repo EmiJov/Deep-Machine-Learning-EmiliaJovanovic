@@ -1,11 +1,12 @@
 """
 Double DQN för LunarLander (Gymnasium).
 
+Skriptet tränar en agent (`train`) och utvärderar en sparad modell (`eval`).
+
 Framgångskriterium: snittet över de senaste 100 träningsepisoderna >= 250
 (miljön räknas som löst vid 200).
 
 Användning av AI: skriptet har delvis tagits fram med hjälp av Claude (Anthropic).
-Jag har själv kört träningen, utvärderat och verifierat resultaten.
 """
 import argparse
 import os

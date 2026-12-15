@@ -6,7 +6,7 @@ Jag har tränat en agent att landa i spelet *Lunar Lander* (`LunarLander-v3`, Gy
 
 > **Sammanfattning**
 > - **Resultat:** 241,9 poäng i snitt (± 34,8) på 100 nya landningar. 94 % gav över 200 poäng, gränsen för en lyckad landning.
-> - **Modell:** `lunar_lander_final.pt`, lämnas in på itslearning (ligger inte i repot).
+> - **Modell:** `lunar_lander_final.pt`, lämnas in på itslearning.
 > - **Extra:** jag testade hur målnätverkets uppdateringstakt (τ) påverkar träningen. Högre τ gav ungefär dubbelt så snabb träning, men ingen tydligt bättre modell.
 
 ## 1. Så fungerar det
@@ -78,6 +78,8 @@ Det som förvånade mig mest var att modellen träningen stoppade på inte var d
 Svårast var att förstå varför man behöver ett target-nätverk. Det blev tydligare när jag själv körde τ-experimentet: att ändra hur snabbt det följer med gjorde träningen ungefär dubbelt så snabb.
 
 ## 7. Köra själv
+
+Modellfilen `lunar_lander_final.pt` lämnas in på itslearning och ligger inte i repot. Lägg den i mappen `models/` för att köra utvärderingskommandona nedan.
 
 ```bash
 pip install "gymnasium[box2d]" torch numpy matplotlib
