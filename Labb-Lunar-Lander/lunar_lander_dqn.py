@@ -18,11 +18,12 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 
-ENV_ID = "LunarLander-v3"  # use "LunarLander-v2" on older gymnasium versions
+ENV_ID = "LunarLander-v3"  # använd "LunarLander-v2" om gymnasium är en äldre version
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class QNetwork(nn.Module):
+    # Tillstånd (8 tal) in, ett Q-värde per handling (4 tal) ut
     def __init__(self, state_dim, n_actions, hidden=128):
         super().__init__()
         self.net = nn.Sequential(
@@ -36,6 +37,7 @@ class QNetwork(nn.Module):
 
 
 class ReplayBuffer:
+    # Minne av gamla erfarenheter; träningen sker på slumpade omgångar därifrån
     def __init__(self, capacity, state_dim):
         self.cap, self.idx, self.size = capacity, 0, 0
         self.s = np.zeros((capacity, state_dim), np.float32)
@@ -47,7 +49,7 @@ class ReplayBuffer:
     def add(self, s, a, r, s2, done):
         i = self.idx
         self.s[i], self.a[i], self.r[i], self.s2[i], self.d[i] = s, a, r, s2, done
-        self.idx = (i + 1) % self.cap
+        self.idx = (i + 1) % self.cap   # full buffert: skriv över de äldsta
         self.size = min(self.size + 1, self.cap)
 
     def sample(self, batch):
@@ -62,14 +64,14 @@ def train(args):
     state_dim = env.observation_space.shape[0]
     n_actions = env.action_space.n
 
-    q = QNetwork(state_dim, n_actions).to(DEVICE)
-    q_target = QNetwork(state_dim, n_actions).to(DEVICE)
+    q = QNetwork(state_dim, n_actions).to(DEVICE)       # nätverket som tränas
+    q_target = QNetwork(state_dim, n_actions).to(DEVICE)        # långsamt följande kopia för målet
     q_target.load_state_dict(q.state_dict())
     opt = optim.Adam(q.parameters(), lr=args.lr)
     buf = ReplayBuffer(args.buffer, state_dim)
 
     eps, step = args.eps_start, 0
-    recent = deque(maxlen=100)
+    recent = deque(maxlen=100)      # de senaste 100 episodernas belöning
     best_avg = -np.inf
     all_rewards = []
 
@@ -77,6 +79,7 @@ def train(args):
         s, _ = env.reset(seed=args.seed + ep)
         total, done = 0.0, False
         while not done:
+            # Epsilon-greedy: slump (utforska) eller bästa Q-värde (utnyttja)
             if random.random() < eps:
                 a = env.action_space.sample()
             else:
@@ -84,16 +87,17 @@ def train(args):
                     a = int(q(torch.as_tensor(s, device=DEVICE).unsqueeze(0)).argmax())
             s2, r, terminated, truncated, _ = env.step(a)
             done = terminated or truncated
-            # only 'terminated' is a true terminal state; truncation should still bootstrap
+            # bara 'terminated' är ett riktigt sluttillstånd; vid tidsgräns (truncated) räknas framtida värde ändå med
             buf.add(s, a, r, s2, float(terminated))
             s, total, step = s2, total + r, step + 1
 
             if buf.size >= args.batch and step % args.train_every == 0:
                 bs, ba, br, bs2, bd = buf.sample(args.batch)
                 with torch.no_grad():
-                    # Double DQN: online net picks action, target net evaluates it
+                    # Double DQN: q väljer handling, q_target värderar den
                     next_a = q(bs2).argmax(1, keepdim=True)
                     next_q = q_target(bs2).gather(1, next_a).squeeze(1)
+                    # Bellman-mål: belöning + diskonterat värde av nästa läge
                     target = br + args.gamma * next_q * (1 - bd)
                 pred = q(bs).gather(1, ba.unsqueeze(1)).squeeze(1)
                 loss = nn.functional.smooth_l1_loss(pred, target)
@@ -101,11 +105,11 @@ def train(args):
                 loss.backward()
                 nn.utils.clip_grad_norm_(q.parameters(), 10.0)
                 opt.step()
-                # soft update of target network
+                # Mjuk uppdatering: flytta q_target en liten bit (tau) mot q
                 for p, pt in zip(q.parameters(), q_target.parameters()):
                     pt.data.mul_(1 - args.tau).add_(args.tau * p.data)
 
-        eps = max(args.eps_end, eps * args.eps_decay)
+        eps = max(args.eps_end, eps * args.eps_decay)       # utforska allt mindre
         recent.append(total)
         all_rewards.append(total)
         avg = float(np.mean(recent))
@@ -133,11 +137,11 @@ def evaluate(args):
     q.eval()
     rewards = []
     for ep in range(args.episodes):
-        s, _ = env.reset(seed=args.seed + ep)
+        s, _ = env.reset(seed=args.seed + ep)       # egna seeds, annat än träningen
         done, total = False, 0.0
         while not done:
             with torch.no_grad():
-                a = int(q(torch.as_tensor(s, device=DEVICE).unsqueeze(0)).argmax())
+                a = int(q(torch.as_tensor(s, device=DEVICE).unsqueeze(0)).argmax())     # helt girig
             s, r, term, trunc, _ = env.step(a)
             done, total = term or trunc, total + r
         rewards.append(total)
@@ -154,10 +158,10 @@ if __name__ == "__main__":
     t = sub.add_parser("train")
     t.add_argument("--episodes", type=int, default=1500)
     t.add_argument("--lr", type=float, default=5e-4)
-    t.add_argument("--gamma", type=float, default=0.99)
+    t.add_argument("--gamma", type=float, default=0.99)     # hur mycket framtida belöning väger
     t.add_argument("--batch", type=int, default=64)
     t.add_argument("--buffer", type=int, default=100_000)
-    t.add_argument("--tau", type=float, default=1e-3)
+    t.add_argument("--tau", type=float, default=1e-3)       # hur snabbt q_target följer med
     t.add_argument("--train_every", type=int, default=4)
     t.add_argument("--eps_start", type=float, default=1.0)
     t.add_argument("--eps_end", type=float, default=0.01)
